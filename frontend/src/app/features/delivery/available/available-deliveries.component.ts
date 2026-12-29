@@ -1,0 +1,21 @@
+import { Component, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { RouterModule } from '@angular/router';
+import { finalize, of, switchMap } from 'rxjs';
+import { DeliveryService } from '../../../core/services/delivery.service';
+import { ToastService } from '../../../core/services/toast.service';
+import { DeliveryDto } from '../../../core/models/delivery.models';
+import { StatusBadgeComponent } from '../../../shared/components/status-badge/status-badge.component';
+import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+@Component({selector:'app-available-deliveries',standalone:true,imports:[CommonModule,RouterModule,StatusBadgeComponent,PaginationComponent],styleUrl:'../delivery-portal.css',template: `
+<div class="delivery-page"><div class="page-head"><div><h2>Available pickups</h2><p>{{totalAvailable()}} prepared shipments available to claim.</p></div><div class="actions"><button class="btn btn-secondary" (click)="loadDeliveries(currentPage())" [disabled]="loading() || claimingId !== null">Refresh</button><a class="btn btn-primary" routerLink="/delivery/my-deliveries">My deliveries</a></div></div>
+<div class="notice" *ngIf="loading()" role="status">Loading available shipments...</div><div class="error-state" *ngIf="error()" role="alert">{{error()}} <button class="btn btn-secondary btn-sm" (click)="loadDeliveries(currentPage())">Retry</button></div>
+<div class="delivery-grid" *ngIf="!loading() && !error()"><article class="card delivery-card" *ngFor="let del of deliveries()"><div class="card-title"><strong>Order #{{del.orderId}}</strong><app-status-badge [status]="del.status"></app-status-badge></div><code>{{del.trackingNumber}}</code><dl><div><dt>Store pickup</dt><dd>{{del.pickupAddressSnapshot || 'Pickup address unavailable'}}</dd></div><div><dt>Deliver to {{del.recipientName || 'recipient'}}</dt><dd>{{del.deliveryAddress || del.shippingAddressSnapshot}}</dd><dd *ngIf="del.recipientPhone"><a [href]="'tel:' + del.recipientPhone">{{del.recipientPhone}}</a></dd></div><div *ngIf="del.customerNotes"><dt>Customer notes</dt><dd>{{del.customerNotes}}</dd></div><div><dt>Created</dt><dd>{{del.createdAt|date:'medium'}}</dd></div></dl><button class="btn btn-primary" (click)="takeDelivery(del)" [disabled]="claimingId !== null">{{claimingId === del.id ? 'Claiming...' : 'Claim pickup'}}</button></article></div>
+<div class="card empty-state" *ngIf="!loading() && !error() && !deliveries().length">No shipments are available right now. Refresh when a merchant prepares a new order.</div><app-pagination *ngIf="!loading() && !error() && totalPages()>1" [currentPage]="currentPage()" [totalPages]="totalPages()" (pageChange)="loadDeliveries($event)"></app-pagination></div>`})
+export class AvailableDeliveriesComponent implements OnInit {
+ deliveries=signal<DeliveryDto[]>([]);totalAvailable=signal(0);currentPage=signal(0);totalPages=signal(0);loading=signal(false);error=signal('');claimingId:number|null=null;
+ constructor(private deliveryService:DeliveryService,private toast:ToastService){}
+ ngOnInit():void {this.loadDeliveries(0);}
+ loadDeliveries(page:number):void {if(this.loading())return;this.loading.set(true);this.error.set('');this.deliveryService.getAvailableDeliveries(page,12).pipe(switchMap(res=>!res.content.length&&page>0?this.deliveryService.getAvailableDeliveries(Math.max(0,res.totalPages-1),12):of(res)),finalize(()=>this.loading.set(false))).subscribe({next:res=>{this.deliveries.set(res.content);this.totalAvailable.set(res.totalElements);this.currentPage.set(res.number);this.totalPages.set(res.totalPages);},error:err=>{this.deliveries.set([]);this.error.set(err?.error?.message||'Unable to load available shipments.');}});}
+ takeDelivery(del:DeliveryDto):void {if(this.claimingId!==null)return;this.claimingId=del.id;this.deliveryService.acceptDelivery(del.id).pipe(finalize(()=>this.claimingId=null)).subscribe({next:()=>{this.toast.success('Pickup assigned to you. Open My deliveries to continue.');this.loadDeliveries(this.currentPage());},error:err=>{this.toast.error(err?.error?.message||'Unable to claim this shipment. It may have been claimed already.');this.loadDeliveries(this.currentPage());}});}
+}

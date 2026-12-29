@@ -1,0 +1,4 @@
+ALTER TABLE deliveries ADD COLUMN customer_email VARCHAR(255) NULL;
+ALTER TABLE deliveries ADD COLUMN payment_method VARCHAR(30) NULL;
+ALTER TABLE deliveries ADD COLUMN gross_amount DECIMAL(15,2) NULL;
+ALTER TABLE deliveries ADD COLUMN notes VARCHAR(500) NULL;

@@ -1,0 +1,29 @@
+package com.eshoppingzone.notification.event;
+
+import com.eshoppingzone.notification.enums.DeliveryStatus;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
+
+@Data
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+@EqualsAndHashCode(callSuper = true)
+public class DeliveryStatusChangedEvent extends BaseEvent {
+    private Long deliveryId;
+    private Long orderId;
+    private Long customerId;
+    private Long merchantId;
+    private java.util.List<Long> availableAgentIds;
+    private String recipientName;
+    private String deliveryAgentName;
+    private String customerEmail;
+    private String trackingNumber;
+    private DeliveryStatus previousStatus;
+    private DeliveryStatus newStatus;
+    private Long deliveryAgentId;
+    private String remarks;
+}

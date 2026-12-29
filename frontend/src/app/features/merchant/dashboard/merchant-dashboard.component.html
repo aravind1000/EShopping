@@ -1,0 +1,86 @@
+<div class="merchant-dash-page">
+  <div class="dash-hero">
+    <div><h2>Merchant Performance Center</h2><p>Manage your listings, customer orders, dispatch, and earnings.</p><span *ngIf="merchantCategoryName" class="badge badge-info">Store category: {{ merchantCategoryName }}</span></div>
+    <div class="action-group"><button class="btn btn-secondary" (click)="loadDashboardData()" [disabled]="isLoading()"><i class="bi bi-arrow-clockwise me-1"></i> Refresh</button><a routerLink="/merchant/products/new" class="btn btn-accent"><i class="bi bi-plus-circle me-1"></i> List New Product</a></div>
+  </div>
+
+  <section id="finance" class="finance-banner card" aria-labelledby="finance-heading" [attr.aria-busy]="walletLoading()">
+    <div class="finance-header"><div><h3 id="finance-heading">Merchant Financial Overview</h3><p>Confirmed wallet balances and order settlements.</p></div><span *ngIf="merchantWallet()" class="badge badge-info">{{ merchantWallet()?.status }}</span></div>
+    <p *ngIf="walletLoading()" role="status">Loading wallet…</p>
+    <div *ngIf="walletError()" class="section-error" role="alert">{{ walletError() }} <button class="btn btn-secondary btn-sm" (click)="loadWallet()">Retry wallet</button></div>
+    <div class="finance-metrics-grid" *ngIf="merchantWallet() as wallet">
+      <div class="metric-box"><span>Available Balance</span><strong>{{ wallet.availableBalance | currency:wallet.currency:'symbol':'1.2-2' }}</strong><small>Settled wallet funds</small></div>
+      <div class="metric-box"><span>Pending Settlement</span><strong>{{ wallet.pendingBalance | currency:wallet.currency:'symbol':'1.2-2' }}</strong><small>Awaiting order delivery</small></div>
+      <div class="metric-box"><span>Lifetime Earnings</span><strong>{{ wallet.totalEarnings | currency:wallet.currency:'symbol':'1.2-2' }}</strong><small>Cumulative settled net revenue</small></div>
+    </div>
+  </section>
+
+  <div *ngIf="productsError()" class="section-error" role="alert">{{ productsError() }} <button class="btn btn-secondary btn-sm" (click)="loadProducts()">Retry products</button></div>
+  <p *ngIf="productsLoading()" role="status">Loading product metrics…</p>
+  <div class="stats-grid" *ngIf="!productsLoading() && !productsError()">
+    <div class="card stat-card"><span>Total Listings</span><strong>{{ products().length }}</strong></div>
+    <div class="card stat-card"><span>Active Products</span><strong>{{ activeCount() }}</strong></div>
+    <div class="card stat-card"><span>Inactive / Drafts</span><strong>{{ inactiveCount() }}</strong></div>
+    <a routerLink="/merchant/inventory" class="card stat-card inventory-link"><span>Store Inventory</span><strong>Manage Stock <i class="bi bi-arrow-right"></i></strong></a>
+  </div>
+
+  <section id="orders" class="card" aria-labelledby="orders-heading" [attr.aria-busy]="ordersLoading() || deliveriesLoading()">
+    <div class="card-header"><div><h3 id="orders-heading">Customer Orders & Dispatch</h3><small>Start packing confirmed orders, then make them available to couriers. Save your pickup address in <a routerLink="/merchant/profile">Merchant Profile</a> before dispatch.</small></div><span class="badge badge-primary">{{ orders().length }} Orders</span></div>
+    <div class="table-controls">
+      <label>Search orders <input type="search" class="form-control" placeholder="Order number, customer, or product" [ngModel]="orderQuery()" (ngModelChange)="setOrderQuery($event)"></label>
+      <label>Order status <select class="form-control" [ngModel]="orderStatus()" (ngModelChange)="setOrderStatus($event)"><option value="">All statuses</option><option *ngFor="let status of orderStatuses()" [value]="status">{{ statusLabel(status) }}</option></select></label>
+    </div>
+    <p *ngIf="ordersLoading()" class="section-message" role="status">Loading orders…</p>
+    <div *ngIf="ordersError()" class="section-error" role="alert">{{ ordersError() }} <button class="btn btn-secondary btn-sm" (click)="loadOrders()">Retry orders</button></div>
+    <div *ngIf="deliveriesError()" class="section-error" role="alert">{{ deliveriesError() }} <button class="btn btn-secondary btn-sm" (click)="loadDeliveries()">Retry delivery status</button></div>
+    <div class="table-responsive" *ngIf="!ordersError()">
+      <table class="table" *ngIf="visibleOrders().length; else noOrders">
+        <thead><tr><th>Order / Tracking</th><th>Your Products</th><th>Customer / Destination</th><th>Order Status</th><th>Delivery Status</th><th>Action</th></tr></thead>
+        <tbody>
+          <ng-container *ngFor="let order of visibleOrders(); trackBy: trackOrder">
+            <tr>
+              <td><strong>{{ order.orderNumber }}</strong><small class="d-block text-muted">{{ order.createdAt | date:'medium' }}</small><code *ngIf="deliveryFor(order.id) as delivery">{{ delivery.trackingNumber }}</code></td>
+              <td><div *ngFor="let item of getOrderItems(order)"><strong>{{ item.productName || ('Product #' + item.productId) }}</strong><small class="d-block text-muted">Qty: {{ item.quantity }} × {{ item.unitPrice | currency:'INR' }}</small></div><span *ngIf="!getOrderItems(order).length" class="text-muted">Item details unavailable</span></td>
+              <td><strong>{{ order.customerUsername || ('Customer #' + order.customerId) }}</strong><small class="d-block">{{ order.shippingAddressSnapshot || 'Address unavailable' }}</small></td>
+              <td><app-status-badge [status]="order.status" [label]="statusLabel(order.status)"></app-status-badge><small *ngIf="order.returnRequest" class="d-block">Return: {{ statusLabel(order.returnRequest.status) }}</small></td>
+              <td><app-status-badge *ngIf="deliveryFor(order.id) as delivery; else noDelivery" [status]="delivery.status" [label]="statusLabel(delivery.status)"></app-status-badge><ng-template #noDelivery><span class="text-muted">{{ deliveriesError() ? 'Unavailable' : deliveriesLoading() ? 'Loading…' : 'Shipment not created' }}</span></ng-template></td>
+              <td><div class="action-group">
+                <button *ngIf="canProcess(order)" class="btn btn-secondary btn-sm" (click)="updateOrder(order, 'PROCESSING')" [disabled]="isUpdating(order.id)">Start Processing</button>
+                <button *ngIf="canDispatch(order)" class="btn btn-accent btn-sm" (click)="updateOrder(order, 'READY_FOR_PICKUP')" [disabled]="isUpdating(order.id)">Ready for Pickup</button>
+                <span *ngIf="isUpdating(order.id)" role="status">Updating…</span>
+                <button class="btn btn-outline btn-sm" [attr.aria-expanded]="expandedOrderId() === order.id" (click)="toggleOrderDetails(order.id)">{{ expandedOrderId() === order.id ? 'Hide Details' : 'View Details' }}</button>
+              </div></td>
+            </tr>
+            <tr *ngIf="expandedOrderId() === order.id"><td colspan="6"><div class="order-details">
+              <p><strong>Payment:</strong> {{ statusLabel(order.paymentMethod) }} · <strong>Your items total:</strong> {{ order.totalAmount | currency:'INR' }}</p>
+              <p><strong>Customer email:</strong> {{ order.customerEmail || 'Unavailable' }}</p>
+              <p *ngIf="order.cancellationReason"><strong>Cancellation:</strong> {{ order.cancellationReason }}</p>
+              <app-return-summary *ngIf="order.returnRequest as request" [request]="request"></app-return-summary>
+              <ng-container *ngIf="deliveryFor(order.id) as delivery"><p *ngIf="delivery.recipientPhone"><strong>Recipient phone:</strong> {{ delivery.recipientPhone }}</p><p *ngIf="delivery.deliveryAgentName || delivery.deliveryAgentUsername"><strong>Courier:</strong> {{ delivery.deliveryAgentName || delivery.deliveryAgentUsername }}</p><p *ngIf="delivery.deliveredAt"><strong>Delivered:</strong> {{ delivery.deliveredAt | date:'medium' }}</p></ng-container>
+            </div></td></tr>
+          </ng-container>
+        </tbody>
+      </table>
+      <ng-template #noOrders><p *ngIf="!ordersLoading()" class="section-message">{{ orders().length ? 'No orders match your search.' : 'No customer orders yet.' }}</p></ng-template>
+    </div>
+    <div class="pagination-bar" *ngIf="filteredOrders().length"><span>{{ filteredOrders().length }} matching orders · Page {{ orderPage() + 1 }} of {{ orderPageCount() }}</span><div class="action-group"><button class="btn btn-secondary btn-sm" [disabled]="orderPage() === 0" (click)="orderPage.set(orderPage() - 1)">Previous</button><button class="btn btn-secondary btn-sm" [disabled]="orderPage() + 1 >= orderPageCount()" (click)="orderPage.set(orderPage() + 1)">Next</button></div></div>
+  </section>
+
+  <section class="card" aria-labelledby="settlements-heading" [attr.aria-busy]="settlementsLoading()">
+    <div class="card-header"><h3 id="settlements-heading">Order Settlements</h3><label>Status <select class="form-control" [disabled]="settlementsLoading()" [ngModel]="settlementStatus()" (ngModelChange)="setSettlementStatus($event)"><option value="">All statuses</option><option *ngFor="let status of settlementStatuses" [value]="status">{{ statusLabel(status) }}</option></select></label></div>
+    <p *ngIf="settlementsLoading()" class="section-message" role="status">Loading settlements…</p>
+    <div *ngIf="settlementsError()" class="section-error" role="alert">{{ settlementsError() }} <button class="btn btn-secondary btn-sm" (click)="loadSettlements()">Retry settlements</button></div>
+    <div class="table-responsive" *ngIf="!settlementsError()"><table class="table" *ngIf="settlements().length; else noSettlements"><thead><tr><th>Order</th><th>Gross Sale</th><th>Platform Fee</th><th>Net Earning</th><th>Status</th><th>Date</th></tr></thead><tbody><tr *ngFor="let settlement of settlements()"><td>{{ settlement.orderNumber || ('#' + settlement.orderId) }}</td><td>{{ settlement.grossAmount | currency:'INR' }}</td><td>{{ settlement.platformCommission | currency:'INR' }} <small>({{ settlement.commissionPercentage }}%)</small></td><td>{{ settlement.merchantAmount | currency:'INR' }}</td><td><app-status-badge [status]="settlement.status"></app-status-badge></td><td>{{ settlement.createdAt | date:'medium' }}</td></tr></tbody></table><ng-template #noSettlements><p *ngIf="!settlementsLoading()" class="section-message">No settlements for this status.</p></ng-template></div>
+    <div class="pagination-bar" *ngIf="settlementsTotal()"><span>{{ settlementsTotal() }} records · Page {{ settlementPage() + 1 }} of {{ settlementPageCount() }}</span><div class="action-group"><button class="btn btn-secondary btn-sm" [disabled]="settlementPage() === 0 || settlementsLoading()" (click)="loadSettlements(settlementPage() - 1)">Previous</button><button class="btn btn-secondary btn-sm" [disabled]="settlementPage() + 1 >= settlementPageCount() || settlementsLoading()" (click)="loadSettlements(settlementPage() + 1)">Next</button></div></div>
+  </section>
+
+  <section class="card" aria-labelledby="transactions-heading" [attr.aria-busy]="transactionsLoading()">
+    <div class="card-header"><h3 id="transactions-heading">Wallet Transactions</h3></div>
+    <p *ngIf="transactionsLoading()" class="section-message" role="status">Loading transactions…</p>
+    <div *ngIf="transactionsError()" class="section-error" role="alert">{{ transactionsError() }} <button class="btn btn-secondary btn-sm" (click)="loadTransactions()">Retry transactions</button></div>
+    <div class="table-responsive" *ngIf="!transactionsError()"><table class="table" *ngIf="transactions().length; else noTransactions"><thead><tr><th>Reference</th><th>Type / Description</th><th>Amount</th><th>Balance After</th><th>Status</th><th>Date</th></tr></thead><tbody><tr *ngFor="let transaction of transactions()"><td>{{ transaction.transactionReference }}</td><td>{{ statusLabel(transaction.transactionType) }}<small class="d-block text-muted">{{ transaction.description }}</small></td><td>{{ transaction.amount | currency:'INR' }}</td><td>{{ transaction.balanceAfter | currency:'INR' }}</td><td><app-status-badge [status]="transaction.status"></app-status-badge></td><td>{{ transaction.createdAt | date:'medium' }}</td></tr></tbody></table><ng-template #noTransactions><p *ngIf="!transactionsLoading()" class="section-message">No wallet transactions yet.</p></ng-template></div>
+    <div class="pagination-bar" *ngIf="transactionsTotal()"><span>{{ transactionsTotal() }} records · Page {{ transactionPage() + 1 }} of {{ transactionPageCount() }}</span><div class="action-group"><button class="btn btn-secondary btn-sm" [disabled]="transactionPage() === 0 || transactionsLoading()" (click)="loadTransactions(transactionPage() - 1)">Previous</button><button class="btn btn-secondary btn-sm" [disabled]="transactionPage() + 1 >= transactionPageCount() || transactionsLoading()" (click)="loadTransactions(transactionPage() + 1)">Next</button></div></div>
+  </section>
+
+  <section class="card"><div class="card-header"><h3>Recent Product Listings</h3><a routerLink="/merchant/products" class="btn btn-secondary btn-sm">Manage All Products →</a></div><div class="table-responsive"><table class="table" *ngIf="products().length"><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Status</th><th>Action</th></tr></thead><tbody><tr *ngFor="let product of products().slice(0, 5)"><td><div class="prod-cell"><img *ngIf="product.imageUrl" [src]="product.imageUrl" [alt]="product.name" class="prod-thumb"><strong>{{ product.name }}</strong></div></td><td>{{ product.categoryName || 'Uncategorized' }}</td><td>{{ product.price | currency:'INR' }}</td><td><app-status-badge [status]="product.active ? 'ACTIVE' : 'INACTIVE'"></app-status-badge></td><td><a [routerLink]="['/merchant/products', product.id, 'edit']" class="btn btn-outline btn-sm">Edit</a></td></tr></tbody></table><p class="section-message" *ngIf="!products().length && !productsLoading() && !productsError()">No products listed yet. Create your first listing to get started.</p></div></section>
+</div>
